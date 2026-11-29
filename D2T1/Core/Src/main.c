@@ -18,6 +18,7 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "tim.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
@@ -43,7 +44,10 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-
+volatile uint32_t tick_ms = 0;
+volatile uint32_t key_edge = 0;
+volatile uint8_t key_evt = 0;
+uint32_t hold = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -65,7 +69,11 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+	uint8_t pressed = 0;
+  uint32_t press_tick = 0;
+  uint8_t led_mode = 0; //0,1,2blink
+  uint32_t blink_tick = 0;
+	uint32_t hold = 0;
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -86,14 +94,71 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
-
+	HAL_TIM_Base_Start_IT(&htim1);
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+    if (key_evt && (tick_ms - key_edge >= 20))
+    {
+      key_evt = 0;
+
+      if (HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_13) == GPIO_PIN_RESET)
+      {
+        if (!pressed)
+        {
+          pressed    = 1;
+          press_tick = tick_ms;
+        }
+      }
+      else
+      {
+        if (pressed)
+        {
+          pressed = 0;
+          hold = tick_ms - press_tick;
+
+          if (hold >= 1000)
+          {
+            if (led_mode == 2)
+            {
+              led_mode = 0;
+            }
+            else
+            {
+              led_mode   = 2;
+              blink_tick = tick_ms;
+              HAL_GPIO_WritePin(GPIOA, GPIO_PIN_1, GPIO_PIN_SET);
+            }
+          }
+          else if ((hold >= 50) && (led_mode != 2))
+          {
+            led_mode = (led_mode == 1) ? 0 : 1;
+          }
+        }
+      }
+    }
+
+    if (led_mode == 0)
+    {
+      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_1, GPIO_PIN_RESET);
+    }
+    else if (led_mode == 1)
+    {
+      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_1, GPIO_PIN_SET);
+    }
+    else
+    {
+      if (tick_ms - blink_tick >= 50)
+      {
+        blink_tick = tick_ms;
+        HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_1);
+      }
+    }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -141,7 +206,22 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+  if (htim == &htim1)
+  {
+    tick_ms++;
+  }
+}
 
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if (GPIO_Pin== GPIO_PIN_13)
+  {
+    key_edge = tick_ms;
+    key_evt  = 1;
+  }
+}
 /* USER CODE END 4 */
 
 /**
